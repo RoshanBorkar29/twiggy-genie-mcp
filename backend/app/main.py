@@ -7,6 +7,7 @@ from app.config import get_settings
 from app.database import Base, engine
 from app.routers.auth_router import router as auth_router
 from app.routers.eval_router import router as eval_router
+from app.routers.commerce_router import router as commerce_router
 
 settings = get_settings()
 
@@ -36,6 +37,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(eval_router)
+app.include_router(commerce_router)
 
 
 @app.get("/health")

@@ -1,0 +1,355 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import delete, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.guardrails import (
+    compute_cart_hash,
+    confirmation_expiry,
+    requires_high_value_confirmation,
+    validate_add_to_cart,
+    validate_order_confirmation,
+)
+from app.models import (
+    CartItem,
+    Dish,
+    Order,
+    OrderConfirmation,
+    OrderItem,
+    Restaurant,
+    User,
+)
+from app.schemas import (
+    CartItemOut,
+    CartOut,
+    DishOut,
+    MenuResponse,
+    OrderOut,
+    OrderPreviewOut,
+    RestaurantOut,
+)
+from app.services.order_simulator import (
+    can_cancel_order,
+    estimate_eta_minutes,
+    sync_order_status,
+)
+
+class CommerceError(Exception):
+    def __init__(self,code:str,message:str,status_code:int=400)->None:
+        self.code=code
+        self.message=message
+        self.status_code=status_code
+        super().__init__(message)
+
+
+async def _load_cart_items(db:AsyncSession,user_id:str)->list[CartItem]:
+    result = await db.execute(
+        select(CartItem)
+        .where(CartItem.user_id == user_id)
+        .options(selectinload(CartItem.dish), selectinload(CartItem.restaurant))
+        .order_by(CartItem.id)
+    )
+    return list(result.scalars().all())
+
+def _build_cart_out(cart_items: list[CartItem]) -> CartOut:
+    """Serialize CartItem rows into a CartOut schema."""
+    if not cart_items:
+        return CartOut()
+
+    items_out = [
+        CartItemOut(
+            id=item.id,
+            dish_id=item.dish_id,
+            dish_name=item.dish.name,
+            restaurant_id=item.restaurant_id,
+            price=item.dish.price,
+            quantity=item.quantity,
+            line_total=item.dish.price * item.quantity,
+        )
+        for item in cart_items
+    ]
+    total_amount = sum(i.line_total for i in items_out)
+    item_count = sum(i.quantity for i in items_out)
+    first_restaurant = cart_items[0].restaurant
+
+    return CartOut(
+        restaurant_id=first_restaurant.id,
+        restaurant_name=first_restaurant.name,
+        items=items_out,
+        total_amount=total_amount,
+        item_count=item_count,
+    )
+async def _load_user_order(db:AsyncSession,user_id:str,order_id:str)->Order:
+    result=await db.execute(select(Order).where(Order.id==order_id,Order.user_id==user_id).options(selectinload(Order.items)))
+    order=result.scalar_one_or_none()
+
+    if order is None:
+        raise CommerceError("ORDER_NOT_FOUND", f"Order '{order_id}' not found.", status_code=404)
+    return order
+
+async def search_restaurants(
+    db: AsyncSession,
+    city: str | None = None,
+    cuisine: str | None = None,
+    query: str | None = None,
+    open_only: bool = False,
+    max_price_band: int | None = None,
+    limit: int = 20,
+) -> list[RestaurantOut]:
+    """Search restaurants with optional city, cuisine, keyword, open status, and price filters."""
+    stmt = select(Restaurant)
+
+    if city:
+        stmt = stmt.where(Restaurant.city.ilike(f"%{city.strip()}%"))
+    if cuisine:
+        stmt = stmt.where(Restaurant.cuisine.ilike(f"%{cuisine.strip()}%"))
+    if query:
+        pattern = f"%{query.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Restaurant.name.ilike(pattern),
+                Restaurant.cuisine.ilike(pattern),
+                Restaurant.description.ilike(pattern),
+            )
+        )
+    if open_only:
+        stmt = stmt.where(Restaurant.is_open.is_(True))
+    if max_price_band is not None:
+        stmt = stmt.where(Restaurant.price_band <= max_price_band)
+
+    stmt = stmt.order_by(Restaurant.rating.desc()).limit(limit)
+    result = await db.execute(stmt)
+    return [RestaurantOut.model_validate(r) for r in result.scalars().all()]
+
+
+async def get_menu(db: AsyncSession, restaurant_id: str) -> MenuResponse:
+    """Return a restaurant and its full list of dishes."""
+    result = await db.execute(
+        select(Restaurant)
+        .where(Restaurant.id == restaurant_id)
+        .options(selectinload(Restaurant.dishes))
+    )
+    restaurant = result.scalar_one_or_none()
+    if restaurant is None:
+        raise CommerceError(
+            "RESTAURANT_NOT_FOUND",
+            f"Restaurant '{restaurant_id}' not found.",
+            status_code=404,
+        )
+
+    dishes = sorted(restaurant.dishes, key=lambda d: (-d.rating, d.name))
+    return MenuResponse(
+        restaurant=RestaurantOut.model_validate(restaurant),
+        dishes=[DishOut.model_validate(d) for d in dishes],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Cart
+# ---------------------------------------------------------------------------
+
+
+async def add_to_cart(
+    db: AsyncSession,
+    user: User,
+    dish_id: str,
+    quantity: int = 1,
+) -> CartOut:
+    """Validate guardrails and add (or increment) a dish in the user's cart."""
+    # 1. Fetch dish and its parent restaurant.
+    result = await db.execute(
+        select(Dish).where(Dish.id == dish_id).options(selectinload(Dish.restaurant))
+    )
+    dish = result.scalar_one_or_none()
+    if dish is None:
+        raise CommerceError("DISH_NOT_FOUND", f"Dish '{dish_id}' not found.", status_code=404)
+
+    # 2. Load existing cart items and enforce all code-level guardrails.
+    existing_items = await _load_cart_items(db, user.id)
+    validate_add_to_cart(user, dish.restaurant, dish, existing_items)
+
+    # 3. Increment quantity if dish is already in cart; otherwise insert a new row.
+    existing_match = next((item for item in existing_items if item.dish_id == dish_id), None)
+    if existing_match is not None:
+        existing_match.quantity += quantity
+    else:
+        db.add(
+            CartItem(
+                user_id=user.id,
+                restaurant_id=dish.restaurant_id,
+                dish_id=dish.id,
+                quantity=quantity,
+            )
+        )
+
+    await db.commit()
+    updated_items = await _load_cart_items(db, user.id)
+    return _build_cart_out(updated_items)
+
+
+async def view_cart(db: AsyncSession, user_id: str) -> CartOut:
+    """Return the user's current cart."""
+    cart_items = await _load_cart_items(db, user_id)
+    return _build_cart_out(cart_items)
+
+
+async def clear_cart(db: AsyncSession, user_id: str) -> CartOut:
+    """Remove all items from the user's cart."""
+    await db.execute(delete(CartItem).where(CartItem.user_id == user_id))
+    await db.commit()
+    return CartOut()
+
+
+# ---------------------------------------------------------------------------
+# Orders
+# ---------------------------------------------------------------------------
+
+
+async def preview_order(db: AsyncSession, user_id: str) -> OrderPreviewOut:
+    """Generate an expiring confirmation_id bound to the current cart hash."""
+    # 1. Ensure cart is non-empty.
+    cart_items = await _load_cart_items(db, user_id)
+    if not cart_items:
+        raise CommerceError("EMPTY_CART", "Cannot preview order: your cart is empty.")
+
+    # 2. Compute deterministic cart hash, total, and high-value flag.
+    cart_out = _build_cart_out(cart_items)
+    cart_hash = compute_cart_hash(cart_items)
+    high_value = requires_high_value_confirmation(cart_out.total_amount)
+    expires_at = confirmation_expiry()
+
+    # 3. Persist the OrderConfirmation token.
+    confirmation = OrderConfirmation(
+        user_id=user_id,
+        cart_hash=cart_hash,
+        total_amount=cart_out.total_amount,
+        requires_high_value_confirm=high_value,
+        expires_at=expires_at,
+    )
+    db.add(confirmation)
+    await db.commit()
+    await db.refresh(confirmation)
+
+    return OrderPreviewOut(
+        confirmation_id=confirmation.id,
+        cart_hash=cart_hash,
+        total_amount=cart_out.total_amount,
+        requires_high_value_confirm=high_value,
+        expires_at=confirmation.expires_at,
+        items=cart_out.items,
+    )
+
+
+async def place_order(
+    db: AsyncSession,
+    user_id: str,
+    confirmation_id: str,
+    high_value_confirmed: bool = False,
+) -> OrderOut:
+    """Validate confirmation_id and convert the active cart into a placed Order."""
+    # 1. Ensure cart is non-empty and compute current cart hash.
+    cart_items = await _load_cart_items(db, user_id)
+    if not cart_items:
+        raise CommerceError("EMPTY_CART", "Cannot place order: your cart is empty.")
+
+    current_cart_hash = compute_cart_hash(cart_items)
+
+    # 2. Fetch and validate the OrderConfirmation against guardrails.
+    conf_result = await db.execute(
+        select(OrderConfirmation).where(OrderConfirmation.id == confirmation_id)
+    )
+    confirmation = conf_result.scalar_one_or_none()
+    validate_order_confirmation(
+        confirmation=confirmation,
+        user_id=user_id,
+        current_cart_hash=current_cart_hash,
+        high_value_confirmed=high_value_confirmed,
+    )
+
+    # 3. Create the Order and snapshot OrderItems.
+    total_amount = sum(item.dish.price * item.quantity for item in cart_items)
+    max_prep = max(item.dish.prep_minutes for item in cart_items)
+    eta_minutes = estimate_eta_minutes(max_prep)
+
+    order = Order(
+        user_id=user_id,
+        restaurant_id=cart_items[0].restaurant_id,
+        status="PLACED",
+        total_amount=total_amount,
+        eta_minutes=eta_minutes,
+        confirmation_id=confirmation.id,
+    )
+    for item in cart_items:
+        order.items.append(
+            OrderItem(
+                dish_id=item.dish_id,
+                dish_name=item.dish.name,
+                unit_price=item.dish.price,
+                quantity=item.quantity,
+            )
+        )
+
+    # 4. Mark confirmation as used, clear the cart, and commit atomically.
+    confirmation.used = True
+    db.add(order)
+    await db.execute(delete(CartItem).where(CartItem.user_id == user_id))
+    await db.commit()
+
+    # 5. Re-load with items to return a complete OrderOut.
+    saved_order = await _load_user_order(db, user_id, order.id)
+    return OrderOut.model_validate(saved_order)
+
+
+async def track_order(db: AsyncSession, user_id: str, order_id: str) -> OrderOut:
+    """Return an order with its simulated lifecycle status synced to current time."""
+    order = await _load_user_order(db, user_id, order_id)
+    previous_status = order.status
+    sync_order_status(order)
+
+    if order.status != previous_status:
+        await db.commit()
+        await db.refresh(order)
+
+    return OrderOut.model_validate(order)
+
+
+async def list_orders(db: AsyncSession, user_id: str) -> list[OrderOut]:
+    """List all orders for a user with statuses synced to current time."""
+    result = await db.execute(
+        select(Order)
+        .where(Order.user_id == user_id)
+        .options(selectinload(Order.items))
+        .order_by(Order.placed_at.desc())
+    )
+    orders = list(result.scalars().all())
+    changed = False
+    for order in orders:
+        prev = order.status
+        sync_order_status(order)
+        if order.status != prev:
+            changed = True
+
+    if changed:
+        await db.commit()
+
+    return [OrderOut.model_validate(o) for o in orders]
+
+
+async def cancel_order(db: AsyncSession, user_id: str, order_id: str) -> OrderOut:
+    """Cancel an order if it has not yet progressed past the cancellable stages."""
+    order = await _load_user_order(db, user_id, order_id)
+    sync_order_status(order)
+
+    if not can_cancel_order(order.status):
+        raise CommerceError(
+            "ORDER_NOT_CANCELLABLE",
+            f"Order '{order_id}' cannot be cancelled in status '{order.status}'.",
+            status_code=409,
+        )
+
+    order.status = "CANCELLED"
+    order.cancelled_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(order)
+    return OrderOut.model_validate(order)
