@@ -8,6 +8,7 @@ from app.database import Base, engine
 from app.routers.auth_router import router as auth_router
 from app.routers.eval_router import router as eval_router
 from app.routers.commerce_router import router as commerce_router
+from app.routers.chat_router import router as chat_router
 from app.mcp_server.server import mcp,mcp_http_app
 
 
@@ -42,6 +43,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(eval_router)
 app.include_router(commerce_router)
+app.include_router(chat_router)
 app.mount("/mcp", mcp_http_app)
 
 
