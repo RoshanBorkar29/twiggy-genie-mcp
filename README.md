@@ -47,8 +47,8 @@ npm run dev
 ```
 
 ## Feature Status
-- [ ] Day 1: Foundation, Postgres schema, seed script, Auth & Eval Token
-- [ ] Day 2: Commerce API, Order Simulator, Guardrails & Unit Tests
+- [x] Day 1: Foundation, Postgres schema, seed script, Auth & Eval Token
+- [x] Day 2: Commerce API, Order Simulator, Guardrails & Unit Tests
 - [ ] Day 3: FastMCP Server at `/mcp`
 - [ ] Day 4: LangGraph Agent & Dark-Theme React UI
 - [ ] Day 5: Evals, Deployment & Documentation

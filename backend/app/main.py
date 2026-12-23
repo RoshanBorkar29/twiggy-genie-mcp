@@ -8,6 +8,8 @@ from app.database import Base, engine
 from app.routers.auth_router import router as auth_router
 from app.routers.eval_router import router as eval_router
 from app.routers.commerce_router import router as commerce_router
+from app.mcp_server.server import mcp,mcp_http_app
+
 
 settings = get_settings()
 
@@ -17,7 +19,9 @@ async def lifespan(_app: FastAPI):
     """Create database tables on startup and dispose the engine on shutdown."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    yield
+    async with mcp.session_manager.run():
+
+        yield
     await engine.dispose()
 
 
@@ -38,6 +42,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(eval_router)
 app.include_router(commerce_router)
+app.mount("/mcp", mcp_http_app)
 
 
 @app.get("/health")
