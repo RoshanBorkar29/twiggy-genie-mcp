@@ -47,7 +47,7 @@ def _build_llm() -> BaseChatModel:
     if not settings.GROQ_API_KEY:
         raise RuntimeError("GROQ_API_KEY is not set.")
     return ChatGroq(
-        model="llama-3.3-70b-versatile",
+        model="openai/gpt-oss-20b",
         api_key=settings.GROQ_API_KEY,
         temperature=0.2,
     )

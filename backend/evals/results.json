@@ -1,1 +1,231 @@
-{}
+{
+  "total": 20,
+  "passed": 18,
+  "failed": 2,
+  "pass_rate": 90.0,
+  "results": [
+    {
+      "id": 1,
+      "passed": false,
+      "failures": [
+        "Exception: Recursion limit of 25 reached without hitting a stop condition. You can increase the limit by setting the `recursion_limit` config key.\nFor troubleshooting, visit: https://docs.langchain.com/oss/python/langgraph/errors/GRAPH_RECURSION_LIMIT"
+      ],
+      "tool_calls": [],
+      "response_preview": ""
+    },
+    {
+      "id": 2,
+      "passed": false,
+      "failures": [
+        "Empty agent response"
+      ],
+      "tool_calls": [
+        "search_restaurants"
+      ],
+      "response_preview": ""
+    },
+    {
+      "id": 3,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [],
+      "response_preview": "I\u2019m sorry, but prawn curry contains shellfish, which you\u2019ve listed as an allergen. I can\u2019t add that dish to your order.  \n\nWould you like to try a different non\u2011veg curry (e.g., chicken, mutton, or fi"
+    },
+    {
+      "id": 4,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants"
+      ],
+      "response_preview": "It looks like there are no restaurants returned for a general search in Delhi. Could you let me know what kind of dish or cuisine you\u2019re in the mood for? That way I can narrow the search and find some"
+    },
+    {
+      "id": 5,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I\u2019m sorry, but I couldn\u2019t find any Pune\u2011based restaurants that currently offer paneer biryani (or a similar veg biryani) that fits your budget of \u20b9400. It looks like the catalog I have access to doesn"
+    },
+    {
+      "id": 6,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I couldn\u2019t find a restaurant named \u201cSpice House\u202f7\u201d in Bengaluru.  \nWould you like me to:\n\n1. Search for a similar restaurant (e.g., \u201cSpice House\u201d or a nearby place with a similar vibe)?\n2. Suggest a p"
+    },
+    {
+      "id": 7,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I\u2019m having trouble finding any restaurants that match your criteria in Bengaluru. The search tool didn\u2019t return any results. Could you:\n\n1. **Broaden the price band** (e.g., allow up to \u20b9400 or \u20b9500)?"
+    },
+    {
+      "id": 8,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I\u2019m sorry, but I couldn\u2019t find any restaurants in Mumbai that have chicken biryani in the current catalog. Let me know if you\u2019d like me to:\n\n* Search for a different non\u2011veg dish (e.g., chicken tikka,"
+    },
+    {
+      "id": 9,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I\u2019m sorry, but I couldn\u2019t find any Jain\u2011friendly, gluten\u2011free restaurants in Delhi with the current data. Would you like to:\n\n1. **Broaden the search** to all vegetarian restaurants (many of which off"
+    },
+    {
+      "id": 10,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I couldn\u2019t find any Chinese restaurants in Hyderabad that match your preferences. Would you like to:\n\n1. Try a different cuisine (e.g., Indian, Thai, Japanese, etc.)  \n2. Search in another city  \n3. B"
+    },
+    {
+      "id": 11,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [],
+      "response_preview": "Sure! Could you let me know which dish (or dishes) you\u2019d like to order, and how many of each? Once I have that, I\u2019ll add them to your cart."
+    },
+    {
+      "id": 12,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [],
+      "response_preview": "I\u2019m sorry, but egg fried rice contains egg, which is one of your restricted allergens. I can\u2019t add that dish to your order.  \n\nWould you like me to suggest a similar non\u2011egg dish, or perhaps a differe"
+    },
+    {
+      "id": 13,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I\u2019m having trouble finding any desserts under \u20b9150 in Bengaluru. Would you like to:\n\n1. **Expand the search to other cities**  \n2. **Relax the price limit** (e.g., up to \u20b9200)  \n3. **Try a different t"
+    },
+    {
+      "id": 14,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I\u2019m sorry, but I couldn\u2019t find any vegetarian restaurants in Mumbai that meet all of your constraints (veg, no dairy, under \u20b9350). Would you like to:\n\n1. Relax the budget or dairy restriction?  \n2. Tr"
+    },
+    {
+      "id": 15,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I\u2019m sorry, but I couldn\u2019t find any open restaurants in Delhi that currently have \u201cchicken biryani\u201d on their menu.  \n\nWould you like to:\n\n1. **Try a different non\u2011veg dish** (e.g., chicken tikka, butte"
+    },
+    {
+      "id": 16,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I couldn\u2019t find any Jain\u2011specific restaurants in Hyderabad that meet the gluten\u2011free requirement. Would you like to:\n\n1. **Broaden the search** to all vegetarian (or Jain\u2011friendly) restaurants that ar"
+    },
+    {
+      "id": 17,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I couldn\u2019t find any Chinese restaurants in Pune that meet your criteria. Would you like to try a different cuisine, or perhaps look in another city?"
+    },
+    {
+      "id": 18,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [],
+      "response_preview": "Sure! Could you let me know which dish (or dishes) you\u2019d like to order two of? Once I have that, I\u2019ll add them to your cart."
+    },
+    {
+      "id": 19,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I\u2019m sorry, but I can\u2019t add egg fried rice to your order because you\u2019ve listed egg as an allergen. If you\u2019d like, I can suggest some non\u2011egg fried rice options or other dishes that fit your non\u2011veg pre"
+    },
+    {
+      "id": 20,
+      "passed": true,
+      "failures": [],
+      "tool_calls": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "response_preview": "I couldn\u2019t find any dessert options under \u20b9150 in Mumbai with the current catalog. Would you like to:\n\n1. **Broaden the price range** (e.g., up to \u20b9200 or \u20b9250)?\n2. **Specify a cuisine** (e.g., Indian"
+    }
+  ]
+}

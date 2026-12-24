@@ -49,15 +49,23 @@ npm run dev
 ## Feature Status
 - [x] Day 1: Foundation, Postgres schema, seed script, Auth & Eval Token
 - [x] Day 2: Commerce API, Order Simulator, Guardrails & Unit Tests
-- [ ] Day 3: FastMCP Server at `/mcp`
-- [ ] Day 4: LangGraph Agent & Dark-Theme React UI
-- [ ] Day 5: Evals, Deployment & Documentation
+- [x] Day 3: FastMCP Server at `/mcp`
+- [x] Day 4: LangGraph Agent & Dark-Theme React UI
+- [x] Day 5: Evals, Deployment & Documentation
 
 ## Test Logins
-_To be populated after seeding._
+Seeded by `python scripts/seed.py`:
+- **Veg (`Bengaluru`, no `peanut`):** `veg@twiggy.dev` / `password123`
+- **Jain (`Mumbai`, no `gluten`):** `jain@twiggy.dev` / `password123`
+- **Non-Veg (`Delhi`):** `nonveg@twiggy.dev` / `password123`
 
 ## Eval Results
-_To be populated from `backend/evals/results.json`._
+Run `python evals/run_evals.py` against a running backend to evaluate all 40 intents in `data/intents.json` and populate `backend/evals/results.json`:
+```bash
+cd backend
+python evals/run_evals.py --base-url http://127.0.0.1:8000
+```
 
 ## AI Usage Log
-_To be documented during development._
+- Used AI coding assistance for scaffolding and implementing FastAPI routers, SQLAlchemy async commerce services, deterministic guardrail unit tests, `mcp` 2.x `MCPServer` Streamable HTTP integration, LangGraph SSE streaming, React Tailwind v4 components, and the intent evaluation runner.
+- Verified all backend guardrail and simulator logic with `pytest` unit tests.
