@@ -101,6 +101,7 @@ class RestaurantOut(BaseModel):
     open_hours: str
     is_open: bool
     price_band: int
+    price_range: str | None = None
 
 
 class DishOut(BaseModel):

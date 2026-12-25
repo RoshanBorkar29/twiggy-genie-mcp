@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -120,7 +120,26 @@ async def search_restaurants(
 
     stmt = stmt.order_by(Restaurant.rating.desc()).limit(limit)
     result = await db.execute(stmt)
-    return [RestaurantOut.model_validate(r) for r in result.scalars().all()]
+    restaurants = list(result.scalars().all())
+    if not restaurants:
+        return []
+
+    rest_ids = [r.id for r in restaurants]
+    price_rows = await db.execute(
+        select(Dish.restaurant_id, func.min(Dish.price), func.max(Dish.price))
+        .where(Dish.restaurant_id.in_(rest_ids))
+        .group_by(Dish.restaurant_id)
+    )
+    price_map = {
+        rid: f"₹{min_p}–₹{max_p}" for rid, min_p, max_p in price_rows.all() if min_p is not None
+    }
+
+    out: list[RestaurantOut] = []
+    for r in restaurants:
+        item = RestaurantOut.model_validate(r)
+        item.price_range = price_map.get(r.id)
+        out.append(item)
+    return out
 
 
 async def get_menu(db: AsyncSession, restaurant_id: str) -> MenuResponse:
