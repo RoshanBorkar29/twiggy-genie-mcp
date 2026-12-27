@@ -12,6 +12,16 @@ export default function App() {
   const [orders, setOrders] = useState([]);
   const [checkingAuth, setCheckingAuth] = useState(true);
 
+  const refreshOrders = useCallback(async () => {
+    if (!getToken()) return;
+    try {
+      const ordersData = await api.listOrders();
+      setOrders(ordersData);
+    } catch {
+      // Ignore transient refresh errors
+    }
+  }, []);
+
   const refreshCommerce = useCallback(async () => {
     if (!getToken()) return;
     try {
@@ -44,6 +54,17 @@ export default function App() {
   useEffect(() => {
     loadSession();
   }, [loadSession]);
+
+  const hasActiveOrder = orders.some(
+    (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED"
+  );
+
+  useEffect(() => {
+    if (!user || !hasActiveOrder) return;
+
+    const timer = setInterval(refreshOrders, 15000);
+    return () => clearInterval(timer);
+  }, [user, hasActiveOrder, refreshOrders]);
 
   function handleLogout() {
     setToken(null);

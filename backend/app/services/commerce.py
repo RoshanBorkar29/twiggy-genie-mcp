@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -93,24 +93,41 @@ async def search_restaurants(
     city: str | None = None,
     cuisine: str | None = None,
     query: str | None = None,
+    veg_type: str | None = None,
     open_only: bool = False,
     max_price_band: int | None = None,
     limit: int = 20,
 ) -> list[RestaurantOut]:
-    """Search restaurants with optional city, cuisine, keyword, open status, and price filters."""
+    """Search restaurants with optional city, cuisine, keyword, veg_type, open status, and price filters."""
     stmt = select(Restaurant)
 
     if city:
         stmt = stmt.where(Restaurant.city.ilike(f"%{city.strip()}%"))
     if cuisine:
         stmt = stmt.where(Restaurant.cuisine.ilike(f"%{cuisine.strip()}%"))
-    if query:
-        pattern = f"%{query.strip()}%"
+
+    # Normalize dietary keywords if passed in query (e.g. "non veg" -> veg_type="nonveg").
+    effective_veg_type = veg_type.strip().lower() if veg_type else None
+    effective_query = query.strip() if query else None
+    if effective_query and effective_query.lower().replace("-", "").replace(" ", "") in (
+        "nonveg",
+        "veg",
+        "egg",
+    ):
+        normalized = effective_query.lower().replace("-", "").replace(" ", "")
+        effective_veg_type = effective_veg_type or normalized
+        effective_query = None
+
+    if effective_veg_type:
+        stmt = stmt.where(Restaurant.dishes.any(Dish.veg_type == effective_veg_type))
+    if effective_query:
+        pattern = f"%{effective_query}%"
         stmt = stmt.where(
             or_(
                 Restaurant.name.ilike(pattern),
                 Restaurant.cuisine.ilike(pattern),
                 Restaurant.description.ilike(pattern),
+                Restaurant.dishes.any(Dish.name.ilike(pattern)),
             )
         )
     if open_only:
@@ -142,6 +159,72 @@ async def search_restaurants(
     return out
 
 
+async def search_dishes(
+    db: AsyncSession,
+    query: str | None = None,
+    city: str | None = None,
+    veg_type: str | None = None,
+    open_only: bool = True,
+    max_price: int | None = None,
+    limit: int = 12,
+) -> list[dict]:
+    """Search dishes by name and/or veg_type across restaurants."""
+    tokens = [t for t in (query or "").strip().split() if t]
+    stmt = select(Dish, Restaurant).join(Restaurant, Dish.restaurant_id == Restaurant.id)
+    if tokens:
+        stmt = stmt.where(and_(*(Dish.name.ilike(f"%{t}%") for t in tokens)))
+    if veg_type:
+        stmt = stmt.where(Dish.veg_type == veg_type.strip().lower())
+    if city:
+        stmt = stmt.where(Restaurant.city.ilike(f"%{city.strip()}%"))
+    if open_only:
+        stmt = stmt.where(Restaurant.is_open.is_(True))
+    if max_price is not None:
+        stmt = stmt.where(Dish.price <= max_price)
+
+    stmt = stmt.order_by(Dish.rating.desc(), Dish.price.asc()).limit(limit * 3)
+    rows = (await db.execute(stmt)).all()
+    seen: set[tuple[str, str]] = set()
+    unique_dishes: list[dict] = []
+    for dish, rest in rows:
+        key = (rest.id, dish.name.strip().lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        unique_dishes.append(
+            {
+                "dish_id": dish.id,
+                "name": dish.name,
+                "price": dish.price,
+                "veg_type": dish.veg_type,
+                "jain_friendly": dish.jain_friendly,
+                "allergens": dish.allergens,
+                "rating": dish.rating,
+                "restaurant_id": rest.id,
+                "restaurant_name": rest.name,
+                "is_open": rest.is_open,
+            }
+        )
+        if len(unique_dishes) >= limit:
+            break
+    return unique_dishes
+
+
+async def find_dish_cities(db: AsyncSession, query: str) -> list[str]:
+    """Return sorted cities that have open restaurants serving a dish matching query."""
+    tokens = [t for t in query.strip().split() if t]
+    stmt = (
+        select(Restaurant.city)
+        .join(Dish, Dish.restaurant_id == Restaurant.id)
+        .where(Restaurant.is_open.is_(True))
+        .distinct()
+    )
+    if tokens:
+        stmt = stmt.where(and_(*(Dish.name.ilike(f"%{t}%") for t in tokens)))
+    cities = (await db.execute(stmt.order_by(Restaurant.city))).scalars().all()
+    return list(cities)
+
+
 async def get_menu(db: AsyncSession, restaurant_id: str) -> MenuResponse:
     """Return a restaurant and its full list of dishes."""
     result = await db.execute(
@@ -157,10 +240,19 @@ async def get_menu(db: AsyncSession, restaurant_id: str) -> MenuResponse:
             status_code=404,
         )
 
-    dishes = sorted(restaurant.dishes, key=lambda d: (-d.rating, d.name))
+    sorted_dishes = sorted(restaurant.dishes, key=lambda d: (-d.rating, d.price, d.name))
+    seen_names: set[str] = set()
+    unique_dishes = []
+    for dish in sorted_dishes:
+        key = dish.name.strip().lower()
+        if key in seen_names:
+            continue
+        seen_names.add(key)
+        unique_dishes.append(dish)
+
     return MenuResponse(
         restaurant=RestaurantOut.model_validate(restaurant),
-        dishes=[DishOut.model_validate(d) for d in dishes],
+        dishes=[DishOut.model_validate(d) for d in unique_dishes],
     )
 
 
@@ -193,18 +285,19 @@ async def add_to_cart(
     if existing_match is not None:
         existing_match.quantity += quantity
     else:
-        db.add(
-            CartItem(
-                user_id=user.id,
-                restaurant_id=dish.restaurant_id,
-                dish_id=dish.id,
-                quantity=quantity,
-            )
+        new_item = CartItem(
+            user_id=user.id,
+            restaurant_id=dish.restaurant_id,
+            dish_id=dish.id,
+            quantity=quantity,
         )
+        new_item.dish = dish
+        new_item.restaurant = dish.restaurant
+        db.add(new_item)
+        existing_items.append(new_item)
 
     await db.commit()
-    updated_items = await _load_cart_items(db, user.id)
-    return _build_cart_out(updated_items)
+    return _build_cart_out(existing_items)
 
 
 async def view_cart(db: AsyncSession, user_id: str) -> CartOut:
@@ -291,6 +384,7 @@ async def place_order(
     max_prep = max(item.dish.prep_minutes for item in cart_items)
     eta_minutes = estimate_eta_minutes(max_prep)
 
+    placed_at = datetime.now(timezone.utc)
     order = Order(
         user_id=user_id,
         restaurant_id=cart_items[0].restaurant_id,
@@ -298,7 +392,9 @@ async def place_order(
         total_amount=total_amount,
         eta_minutes=eta_minutes,
         confirmation_id=confirmation.id,
+        placed_at=placed_at,
     )
+    order_items_out = []
     for item in cart_items:
         order.items.append(
             OrderItem(
@@ -308,6 +404,14 @@ async def place_order(
                 quantity=item.quantity,
             )
         )
+        order_items_out.append(
+            {
+                "dish_id": item.dish_id,
+                "dish_name": item.dish.name,
+                "unit_price": item.dish.price,
+                "quantity": item.quantity,
+            }
+        )
 
     # 4. Mark confirmation as used, clear the cart, and commit atomically.
     confirmation.used = True
@@ -315,9 +419,17 @@ async def place_order(
     await db.execute(delete(CartItem).where(CartItem.user_id == user_id))
     await db.commit()
 
-    # 5. Re-load with items to return a complete OrderOut.
-    saved_order = await _load_user_order(db, user_id, order.id)
-    return OrderOut.model_validate(saved_order)
+    # 5. Return OrderOut directly without a redundant SELECT round-trip.
+    return OrderOut(
+        id=order.id,
+        restaurant_id=order.restaurant_id,
+        status=order.status,
+        total_amount=order.total_amount,
+        eta_minutes=order.eta_minutes,
+        placed_at=placed_at,
+        cancelled_at=None,
+        items=order_items_out,
+    )
 
 
 async def track_order(db: AsyncSession, user_id: str, order_id: str) -> OrderOut:

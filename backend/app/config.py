@@ -22,6 +22,9 @@ class Settings(BaseSettings):
 
     LLM_PROVIDER: str = "groq"
     GROQ_API_KEY: str = ""
+    OPENAI_API_KEY: str = ""
+    OPENAI_BASE_URL: str = ""
+    OPENAI_MODEL: str = "gpt-4o-mini"
     GEMINI_API_KEY: str = ""
 
     CORS_ORIGINS: str = "http://localhost:5173"

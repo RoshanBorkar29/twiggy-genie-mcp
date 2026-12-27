@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Send, Sparkles } from "lucide-react";
+import { RotateCcw, Send, Sparkles } from "lucide-react";
 import { streamChat } from "../api/client";
+import MarkdownContent from "./MarkdownContent";
 import ToolCallTrace from "./ToolCallTrace";
 
 const QUICK_PROMPTS = [
@@ -9,23 +10,54 @@ const QUICK_PROMPTS = [
   "What is currently in my cart?",
 ];
 
+function makeWelcomeMessage(user) {
+  return {
+    role: "assistant",
+    content: `Hi ${user.name}! I'm Twiggy Genie. Tell me what you're craving in ${user.city}—I'll respect your ${user.diet} diet${
+      user.allergens?.length ? ` and avoid ${user.allergens.join(", ")}` : ""
+    }.`,
+    traces: [],
+  };
+}
+
 export default function ChatPanel({ user, onCommerceUpdated }) {
-  const [messages, setMessages] = useState([
-    {
-      role: "assistant",
-      content: `Hi ${user.name}! I'm Twiggy Genie. Tell me what you're craving in ${user.city}—I'll respect your ${user.diet} diet${
-        user.allergens?.length ? ` and avoid ${user.allergens.join(", ")}` : ""
-      }.`,
-      traces: [],
-    },
-  ]);
+  const storageKey = `twiggy_chat_${user.id}`;
+  const [messages, setMessages] = useState(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // Ignore corrupt localStorage entries
+    }
+    return [makeWelcomeMessage(user)];
+  });
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const endRef = useRef(null);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    if (!streaming) {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(messages.slice(-40)));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  }, [messages, streaming, storageKey]);
+
+  function handleResetChat() {
+    if (streaming) return;
+    const fresh = [makeWelcomeMessage(user)];
+    setMessages(fresh);
+    localStorage.setItem(storageKey, JSON.stringify(fresh));
+  }
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: streaming ? "auto" : "smooth" });
+  }, [messages, streaming]);
 
   async function sendMessage(text) {
     const trimmed = text.trim();
@@ -74,7 +106,10 @@ export default function ChatPanel({ user, onCommerceUpdated }) {
           return updated;
         });
 
-        if (eventName === "tool_result") {
+        if (
+          eventName === "tool_result" &&
+          ["add_to_cart", "place_order", "cancel_order"].includes(data.name)
+        ) {
           onCommerceUpdated?.();
         }
       });
@@ -100,9 +135,21 @@ export default function ChatPanel({ user, onCommerceUpdated }) {
           <Sparkles className="h-4 w-4 text-emerald-400" />
           <h2 className="text-sm font-semibold text-neutral-100">Genie Chat</h2>
         </div>
-        <span className="text-xs text-neutral-500">
-          {streaming ? "Thinking…" : "Ready"}
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-neutral-500">
+            {streaming ? "Thinking…" : "Ready"}
+          </span>
+          <button
+            type="button"
+            onClick={handleResetChat}
+            disabled={streaming}
+            title="Start a new chat"
+            className="flex items-center gap-1 rounded-lg border border-neutral-800 px-2 py-1 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-40"
+          >
+            <RotateCcw className="h-3 w-3" />
+            New Chat
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
@@ -119,9 +166,15 @@ export default function ChatPanel({ user, onCommerceUpdated }) {
               }`}
             >
               {msg.role === "assistant" && <ToolCallTrace traces={msg.traces} />}
-              <div className="whitespace-pre-wrap">
-                {msg.content || (streaming && i === messages.length - 1 ? "…" : "")}
-              </div>
+              {msg.role === "assistant" ? (
+                msg.content ? (
+                  <MarkdownContent content={msg.content} />
+                ) : streaming && i === messages.length - 1 ? (
+                  <span className="text-neutral-400">…</span>
+                ) : null
+              ) : (
+                <div className="whitespace-pre-wrap">{msg.content}</div>
+              )}
             </div>
           </div>
         ))}
